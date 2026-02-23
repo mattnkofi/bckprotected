@@ -91,60 +91,41 @@ exports.login = async (req, res, next) => {
     try {
         const { email, password } = req.body;
 
-        // Validation
         if (!email || !password) {
             return res.status(422).json({
                 message: 'Email and password are required.'
             });
         }
 
-        // Find user with password
         const user = await User.scope('withPassword').findOne({
             where: { email }
         });
 
-        if (!user) {
+        // 🟢 Pinagsama ang check para sa user at password para sa security
+        if (!user || !(await user.validatePassword(password))) {
             return res.status(401).json({
-                message: 'Invalid email or password.'
+                message: 'Invalid email or password.',
+                code: 'INVALID_CREDENTIALS' // Nagdagdag ng code para sa frontend handling
             });
         }
 
-        // Validate password
-        const isValidPassword = await user.validatePassword(password);
-        if (!isValidPassword) {
-            return res.status(401).json({
-                message: 'Invalid email or password.'
-            });
-        }
-
-        // Check email verification (optional - remove if not needed)
         if (!user.hasVerifiedEmail()) {
             return res.status(403).json({
-                message: 'Please verify your email before logging in.',
+                message: 'Please verify your email address.',
                 unverified: true,
-                email: user.email
+                email: user.email,
+                code: 'EMAIL_UNVERIFIED'
             });
         }
 
-        // Generate tokens with device info
         const tokens = await jwtService.issueTokens(user, getDeviceInfo(req));
-
-        // Set cookie instead of body
         setRefreshCookie(res, tokens.refreshToken);
 
         res.json({
             message: 'Login successful',
-            token: tokens.accessToken, // Access token stays in JSON
+            token: tokens.accessToken,
             user: user.toJSON()
         });
-
-        // res.json({
-        //     message: 'Login successful',
-        //     token: tokens.accessToken,
-        //     refresh_token: tokens.refreshToken,
-        //     expires_in: tokens.expiresIn,
-        //     user: userResponse
-        // });
     } catch (error) {
         next(error);
     }

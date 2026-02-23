@@ -8,7 +8,6 @@ function getDeviceInfo(req) {
     const userAgent = req.get('user-agent') || '';
     let deviceName = 'Unknown Device';
 
-    // Simple device detection
     if (userAgent.includes('Mobile')) {
         deviceName = 'Mobile Device';
     } else if (userAgent.includes('Chrome')) {
@@ -31,7 +30,6 @@ function getDeviceInfo(req) {
  */
 exports.authenticate = async (req, res, next) => {
     try {
-        // Extract token
         const authHeader = req.headers.authorization;
 
         if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -43,7 +41,6 @@ exports.authenticate = async (req, res, next) => {
 
         const token = authHeader.substring(7);
 
-        // Verify and validate token (includes blacklist check)
         let decoded;
         try {
             decoded = await jwtService.validateAccessToken(token);
@@ -69,7 +66,6 @@ exports.authenticate = async (req, res, next) => {
             throw error;
         }
 
-        // Get user from database
         const user = await User.findByPk(decoded.id);
 
         if (!user) {
@@ -79,7 +75,6 @@ exports.authenticate = async (req, res, next) => {
             });
         }
 
-        // Check if token was issued before password change
         if (user.tokenIssuedBeforePasswordChange(decoded.iat)) {
             return res.status(401).json({
                 message: 'Token invalidated due to password change.',
@@ -87,7 +82,6 @@ exports.authenticate = async (req, res, next) => {
             });
         }
 
-        // Attach user and token info to request
         req.user = user;
         req.userId = user.id;
         req.jti = decoded.jti;
@@ -97,26 +91,6 @@ exports.authenticate = async (req, res, next) => {
         next(error);
     }
 };
-
-// /**
-//  * Middleware to require email verification
-//  */
-// exports.requireEmailVerified = (req, res, next) => {
-//     if (!req.user) {
-//         return res.status(401).json({
-//             message: 'Authentication required.'
-//         });
-//     }
-
-//     if (!req.user.email_verified_at) {
-//         return res.status(403).json({
-//             message: 'Please verify your email address to continue.',
-//             code: 'EMAIL_NOT_VERIFIED'
-//         });
-//     }
-
-//     next();
-// };
 
 /**
  * Require email verification
@@ -128,7 +102,7 @@ exports.requireEmailVerified = (req, res, next) => {
         });
     }
 
-    if (!req.user || !req.user.hasVerifiedEmail()) {
+    if (!req.user.hasVerifiedEmail()) {
         return res.status(403).json({
             message: 'Please verify your email before accessing this resource.',
             code: 'EMAIL_NOT_VERIFIED',
@@ -138,34 +112,8 @@ exports.requireEmailVerified = (req, res, next) => {
     next();
 };
 
-// /**
-//  * Require specific role(s)
-//  */
-// exports.requireRole = (...roles) => {
-//     return (req, res, next) => {
-//         if (!req.user) {
-//             return res.status(401).json({
-//                 message: 'Authentication required.',
-//                 code: 'AUTH_REQUIRED'
-//             });
-//         }
-
-//         if (!roles.includes(req.user.role)) {
-//             return res.status(403).json({
-//                 message: 'Insufficient permissions.',
-//                 code: 'INSUFFICIENT_PERMISSIONS',
-//                 required_role: roles,
-//                 current_role: req.user.role
-//             });
-//         }
-
-//         next();
-//     };
-// };
-
 /**
- * Middleware to require specific role(s)
- * Usage: requireRole('admin') or requireRole(['admin', 'educator'])
+ * Middleware para sa role validation
  */
 exports.requireRole = (roles) => {
     return (req, res, next) => {
@@ -178,6 +126,7 @@ exports.requireRole = (roles) => {
 
         const allowedRoles = Array.isArray(roles) ? roles : [roles];
 
+        // I-check kung ang user role ay kasama sa allowed roles
         if (!allowedRoles.includes(req.user.role)) {
             return res.status(403).json({
                 message: 'You do not have permission to access this resource.',
@@ -190,9 +139,8 @@ exports.requireRole = (roles) => {
     };
 };
 
-
 /**
- * Optional authentication (doesn't fail if no token)
+ * Optional authentication
  */
 exports.optionalAuth = async (req, res, next) => {
     try {
@@ -214,7 +162,7 @@ exports.optionalAuth = async (req, res, next) => {
                 req.jti = decoded.jti;
             }
         } catch (error) {
-            // Silent fail for optional auth
+            // Silent fail
         }
 
         next();
@@ -223,9 +171,6 @@ exports.optionalAuth = async (req, res, next) => {
     }
 };
 
-/**
- * Rate limiting helper (to be used with express-rate-limit)
- */
 exports.createRateLimiter = (windowMs, max) => {
     return {
         windowMs,
@@ -239,6 +184,4 @@ exports.createRateLimiter = (windowMs, max) => {
     };
 };
 
-
-// Export device info helper for use in controllers
 exports.getDeviceInfo = getDeviceInfo;

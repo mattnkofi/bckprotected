@@ -169,6 +169,19 @@ module.exports = (sequelize, DataTypes) => {
             as: 'deletionRequest',
             onDelete: 'CASCADE'
         });
+        User.belongsToMany(models.Classroom, { 
+            through: models.ClassroomMember, 
+            foreignKey: 'user_id', 
+            as: 'studentClassrooms' // Pwedeng ito ang gamitin mong alias
+        });
+        User.hasMany(models.ClassroomMember, {
+        foreignKey: 'user_id',
+        as: 'memberships'
+        });
+        User.hasMany(models.QuizAttempt, {
+        foreignKey: 'user_id',
+        as: 'quizAttempts'
+        });
     };
 
     // ==================== INSTANCE METHODS ====================

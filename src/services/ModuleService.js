@@ -1,5 +1,4 @@
-// src/services/ModuleService.js
-const { Module, User, ModuleView } = require('../model'); // Import from the index.js loader
+const { Module, User, ModuleView, Classroom, Sequelize } = require('../model');
 const FileStorageService = require('./FileStorageService');
 const { Op } = require('sequelize');
 
@@ -20,8 +19,7 @@ class ModuleService {
                 category: data.category || 'general',
                 difficulty_level: data.difficulty_level || 'beginner',
                 age_group: data.age_group,
-                // duration_minutes: data.duration_minutes,
-                // points: data.points || 0,
+                classroom_id: data.classroom_id || null,
                 order: data.order || 0,
                 is_published: data.is_published || false,
                 is_featured: data.is_featured || false,
@@ -35,7 +33,7 @@ class ModuleService {
 
             return {
                 success: true,
-                module: module.toSafeJSON()
+                module: module.toJSON()
             };
         } catch (error) {
             console.error('ModuleService.createModule error:', error);
@@ -49,18 +47,14 @@ class ModuleService {
     async uploadModuleFile(moduleId, fileBuffer, mimetype, originalFilename, uploadedBy) {
         try {
             const module = await Module.findByPk(moduleId);
-            if (!module) {
-                throw new Error('Module not found');
-            }
+            if (!module) throw new Error('Module not found');
 
-            // Delete old file if exists
             if (module.file_key) {
                 await FileStorageService.deleteFile(module.file_key).catch(err => {
                     console.warn('Failed to delete old module file:', err);
                 });
             }
 
-            // Upload new file
             const uploadResult = await FileStorageService.uploadModuleFile(
                 fileBuffer,
                 moduleId,
@@ -70,7 +64,6 @@ class ModuleService {
                 { uploadedBy }
             );
 
-            // Update module with file info
             await module.update({
                 file_key: uploadResult.key,
                 file_name: originalFilename,
@@ -100,18 +93,14 @@ class ModuleService {
     async uploadModuleThumbnail(moduleId, fileBuffer, mimetype, originalFilename, uploadedBy) {
         try {
             const module = await Module.findByPk(moduleId);
-            if (!module) {
-                throw new Error('Module not found');
-            }
+            if (!module) throw new Error('Module not found');
 
-            // Delete old thumbnail if exists
             if (module.thumbnail_key) {
                 await FileStorageService.deleteFile(module.thumbnail_key).catch(err => {
                     console.warn('Failed to delete old thumbnail:', err);
                 });
             }
 
-            // Upload new thumbnail
             const uploadResult = await FileStorageService.uploadModuleFile(
                 fileBuffer,
                 moduleId,
@@ -121,7 +110,6 @@ class ModuleService {
                 { uploadedBy }
             );
 
-            // Update module
             await module.update({
                 thumbnail_key: uploadResult.key,
                 updated_by: uploadedBy
@@ -129,9 +117,7 @@ class ModuleService {
 
             return {
                 success: true,
-                thumbnail: {
-                    url: uploadResult.url
-                }
+                thumbnail: { url: uploadResult.url }
             };
         } catch (error) {
             console.error('ModuleService.uploadModuleThumbnail error:', error);
@@ -145,19 +131,12 @@ class ModuleService {
     async updateModule(moduleId, data, updatedBy) {
         try {
             const module = await Module.findByPk(moduleId);
-            if (!module) {
-                throw new Error('Module not found');
-            }
+            if (!module) throw new Error('Module not found');
 
-            const updateData = {
-                updated_by: updatedBy
-            };
-
-            // Only update fields that are provided
+            const updateData = { updated_by: updatedBy };
             const allowedFields = [
                 'title', 'description', 'content', 'type', 'category',
-                'difficulty_level', 'age_group',
-                // 'duration_minutes', 'points',
+                'difficulty_level', 'age_group', 'classroom_id',
                 'order', 'is_published', 'is_featured', 'required_modules',
                 'tags', 'metadata'
             ];
@@ -172,7 +151,7 @@ class ModuleService {
 
             return {
                 success: true,
-                module: module.toSafeJSON()
+                module: module.toJSON()
             };
         } catch (error) {
             console.error('ModuleService.updateModule error:', error);
@@ -186,11 +165,8 @@ class ModuleService {
     async deleteModule(moduleId) {
         try {
             const module = await Module.findByPk(moduleId);
-            if (!module) {
-                throw new Error('Module not found');
-            }
+            if (!module) throw new Error('Module not found');
 
-            // Soft delete (paranoid: true in model)
             await module.destroy();
 
             return {
@@ -209,11 +185,8 @@ class ModuleService {
     async permanentlyDeleteModule(moduleId) {
         try {
             const module = await Module.findByPk(moduleId, { paranoid: false });
-            if (!module) {
-                throw new Error('Module not found');
-            }
+            if (!module) throw new Error('Module not found');
 
-            // Delete files from storage
             if (module.file_key) {
                 await FileStorageService.deleteFile(module.file_key).catch(err => {
                     console.error('Failed to delete module file:', err);
@@ -226,7 +199,6 @@ class ModuleService {
                 });
             }
 
-            // Hard delete from database
             await module.destroy({ force: true });
 
             return {
@@ -244,27 +216,30 @@ class ModuleService {
      */
     async getModuleById(moduleId, includeUnpublished = false) {
         try {
-            const where = { id: moduleId };
-            if (!includeUnpublished) {
-                where.is_published = true;
-            }
-
-            const module = await Module.findOne({
-                where,
-                include: [{
-                    model: User,
-                    as: 'creator',
-                    attributes: ['id', 'name', 'email']
-                }]
+            const module = await Module.findByPk(moduleId, {
+                include: [
+                    {
+                        model: User,
+                        as: 'creator',
+                        attributes: ['id', 'name', 'email']
+                    },
+                    {
+                        model: Classroom,
+                        as: 'classroom',
+                        attributes: ['id', 'name']
+                    }
+                ]
             });
 
-            if (!module) {
-                throw new Error('Module not found');
+            if (!module) throw new Error('Module not found');
+
+            if (!module.is_published && !includeUnpublished) {
+                throw new Error('Access denied. Module is not published.');
             }
 
             return {
                 success: true,
-                module: module.toSafeJSON()
+                module: module.toJSON()
             };
         } catch (error) {
             console.error('ModuleService.getModuleById error:', error);
@@ -276,22 +251,40 @@ class ModuleService {
      * Get all modules with filtering
      */
     async getModules(filters = {}) {
-        try {
-            const where = {};
-            const order = [];
+    try {
+        const where = {};
+        
+        // 1. TAMANG LOGIC PARA SA PUBLIC VS CLASSROOM
+        if (filters.classroom_id !== undefined) {
+            // Kung ang pinasa ay 'null' na string o null na object, Public modules ang hanapin
+            if (filters.classroom_id === 'null' || filters.classroom_id === null) {
+                where.classroom_id = null; 
+            } else {
+                // Kung may classroom_id, i-verify kung authorized ang user (logic from previous fix)
+                const reqId = Number(filters.classroom_id);
+                const allowedIds = Array.isArray(filters.accessibleClassroomIds) 
+                    ? filters.accessibleClassroomIds.map(id => Number(id)) 
+                    : [];
+                
+                if (!allowedIds.includes(reqId)) {
+                    where.classroom_id = -1; // Force empty result
+                } else {
+                    where.classroom_id = reqId;
+                }
+            }
+        } else {
+            // DEFAULT: Ipakita ang Public Modules kung walang filter na binigay
+            where.classroom_id = null;
+        }
 
-            // Apply filters
-            // if (filters.type) where.type = filters.type;
+        // 2. Publish status logic
+        if (!filters.includeUnpublished) {
+            where.is_published = true;
+        }
+            // 3. Search and Category Filters
             if (filters.category) where.category = filters.category;
             if (filters.difficulty_level) where.difficulty_level = filters.difficulty_level;
-            if (filters.is_featured !== undefined) where.is_featured = filters.is_featured;
-
-            // Only show published unless admin
-            if (!filters.includeUnpublished) {
-                where.is_published = true;
-            }
-
-            // Search
+            
             if (filters.search) {
                 where[Op.or] = [
                     { title: { [Op.like]: `%${filters.search}%` } },
@@ -299,15 +292,6 @@ class ModuleService {
                 ];
             }
 
-            // Ordering
-            if (filters.orderBy) {
-                const direction = filters.orderDirection || 'ASC';
-                order.push([filters.orderBy, direction]);
-            } else {
-                order.push(['order', 'ASC'], ['created_at', 'DESC']);
-            }
-
-            // Pagination
             const page = parseInt(filters.page) || 1;
             const limit = parseInt(filters.limit) || 20;
             const offset = (page - 1) * limit;
@@ -319,16 +303,15 @@ class ModuleService {
                     as: 'creator',
                     attributes: ['id', 'name', 'email']
                 }],
-                order,
+                order: [['created_at', 'DESC']],
                 limit,
-                offset
+                offset,
+                distinct: true
             });
-
-            const modules = rows.map(module => module.toSafeJSON());
 
             return {
                 success: true,
-                modules,
+                modules: rows.map(m => m.toJSON()),
                 pagination: {
                     total: count,
                     page,
@@ -343,51 +326,19 @@ class ModuleService {
     }
 
     /**
-     * Get featured modules
-     */
-    async getFeaturedModules(limit = 6) {
-        try {
-            const modules = await Module.findAll({
-                where: {
-                    is_published: true,
-                    is_featured: true
-                },
-                include: [{
-                    model: User,
-                    as: 'creator',
-                    attributes: ['id', 'name']
-                }],
-                order: [['order', 'ASC']],
-                limit
-            });
-
-            return {
-                success: true,
-                modules: modules.map(m => m.toSafeJSON())
-            };
-        } catch (error) {
-            console.error('ModuleService.getFeaturedModules error:', error);
-            throw error;
-        }
-    }
-
-    /**
      * Publish/unpublish module
      */
     async togglePublish(moduleId, updatedBy) {
         try {
             const module = await Module.findByPk(moduleId);
-            if (!module) {
-                throw new Error('Module not found');
-            }
+            if (!module) throw new Error('Module not found');
 
-            if (module.is_published) {
-                await module.unpublish();
-            } else {
-                await module.publish();
-            }
-
-            await module.update({ updated_by: updatedBy });
+            const newStatus = !module.is_published;
+            await module.update({ 
+                is_published: newStatus,
+                published_at: newStatus ? new Date() : null,
+                updated_by: updatedBy 
+            });
 
             return {
                 success: true,
@@ -401,65 +352,20 @@ class ModuleService {
     }
 
     /**
-     * Toggle featured status
-     */
-    async toggleFeatured(moduleId, updatedBy) {
-        try {
-            const module = await Module.findByPk(moduleId);
-            if (!module) {
-                throw new Error('Module not found');
-            }
-
-            await module.toggleFeatured();
-            await module.update({ updated_by: updatedBy });
-
-            return {
-                success: true,
-                is_featured: module.is_featured,
-                message: module.is_featured ? 'Module featured' : 'Module unfeatured'
-            };
-        } catch (error) {
-            console.error('ModuleService.toggleFeatured error:', error);
-            throw error;
-        }
-    }
-
-    // /**
-    //  * Increment view count
-    //  */
-    // async incrementViewCount(moduleId) {
-    //     try {
-    //         const module = await Module.findByPk(moduleId);
-    //         if (module) {
-    //             await module.incrementViewCount();
-    //         }
-    //     } catch (error) {
-    //         console.error('ModuleService.incrementViewCount error:', error);
-    //         // Don't throw - this is not critical
-    //     }
-    // }
-
-    /**
      * Increment view count (Unique per user)
      */
     async incrementViewCount(moduleId, userId) {
-        if (!userId) return; // Don't track views for guests if not required
+        if (!userId) return;
 
         try {
-            // Check if this user has already viewed this module
-            const existingView = await ModuleView.findOne({
+            const [view, created] = await ModuleView.findOrCreate({
                 where: { module_id: moduleId, user_id: userId }
             });
 
-            if (!existingView) {
-                // Record the unique view
-                await ModuleView.create({ module_id: moduleId, user_id: userId });
-
-                // Increment the total view count on the Module model
+            if (created) {
                 const module = await Module.findByPk(moduleId);
                 if (module) {
-                    module.view_count += 1;
-                    await module.save({ fields: ['view_count'], hooks: false });
+                    await module.increment('view_count', { by: 1 });
                 }
             }
         } catch (error) {
@@ -467,30 +373,15 @@ class ModuleService {
         }
     }
 
-    // /**
-    //  * Increment completion count
-    //  */
-    // async incrementCompletionCount(moduleId) {
-    //     try {
-    //         const module = await Module.findByPk(moduleId);
-    //         if (module) {
-    //             await module.incrementCompletionCount();
-    //         }
-    //     } catch (error) {
-    //         console.error('ModuleService.incrementCompletionCount error:', error);
-    //         // Don't throw - this is not critical
-    //     }
-    // }
-
     /**
      * Get module statistics
      */
     async getModuleStats() {
         try {
-            const stats = await Module.findAll({
+            const statsByCategory = await Module.findAll({
                 attributes: [
                     'category',
-                    [Module.sequelize.fn('COUNT', Module.sequelize.col('id')), 'count']
+                    [Sequelize.fn('COUNT', Sequelize.col('id')), 'count']
                 ],
                 where: { is_published: true },
                 group: ['category']
@@ -498,15 +389,13 @@ class ModuleService {
 
             const totalModules = await Module.count({ where: { is_published: true } });
             const totalViews = await Module.sum('view_count', { where: { is_published: true } });
-            // const totalCompletions = await Module.sum('completion_count', { where: { is_published: true } });
 
             return {
                 success: true,
                 stats: {
                     total_modules: totalModules,
                     total_views: totalViews || 0,
-                    // total_completions: totalCompletions || 0,
-                    by_category: stats
+                    by_category: statsByCategory
                 }
             };
         } catch (error) {

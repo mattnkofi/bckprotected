@@ -1,4 +1,4 @@
-// src/model/Module.js
+// backend/src/model/Module.js
 module.exports = (sequelize, DataTypes) => {
     const Module = sequelize.define('Module', {
         id: {
@@ -25,17 +25,15 @@ module.exports = (sequelize, DataTypes) => {
             type: DataTypes.TEXT('long'),
             allowNull: true
         },
-        // type: {
-        //     type: DataTypes.ENUM('lesson', 'quiz', 'activity', 'resource', 'assessment'),
-        //     allowNull: false,
-        //     defaultValue: 'lesson',
-        //     validate: {
-        //         isIn: {
-        //             args: [['lesson', 'quiz', 'activity', 'resource', 'assessment']],
-        //             msg: 'Invalid module type'
-        //         }
-        //     }
-        // },
+        // Link sa Classroom table (NULL kung Public)
+        classroom_id: {
+            type: DataTypes.INTEGER,
+            allowNull: true,
+            references: {
+                model: 'Classrooms',
+                key: 'id'
+            }
+        },
         category: {
             type: DataTypes.ENUM('gad', 'sexual_health', 'vawc', 'general'),
             allowNull: false,
@@ -56,6 +54,7 @@ module.exports = (sequelize, DataTypes) => {
             type: DataTypes.STRING(50),
             allowNull: true
         },
+        // File Details para sa Cloudflare R2
         file_key: {
             type: DataTypes.STRING(500),
             allowNull: true,
@@ -77,21 +76,6 @@ module.exports = (sequelize, DataTypes) => {
             type: DataTypes.STRING(500),
             allowNull: true
         },
-        // duration_minutes: {
-        //     type: DataTypes.INTEGER,
-        //     allowNull: true,
-        //     validate: {
-        //         min: { args: [1], msg: 'Duration must be at least 1 minute' }
-        //     }
-        // },
-        // points: {
-        //     type: DataTypes.INTEGER,
-        //     allowNull: false,
-        //     defaultValue: 0,
-        //     validate: {
-        //         min: { args: [0], msg: 'Points cannot be negative' }
-        //     }
-        // },
         order: {
             type: DataTypes.INTEGER,
             allowNull: false,
@@ -107,6 +91,7 @@ module.exports = (sequelize, DataTypes) => {
             allowNull: false,
             defaultValue: false
         },
+        // JSON fields para sa flexibility
         required_modules: {
             type: DataTypes.JSON,
             allowNull: true,
@@ -124,11 +109,19 @@ module.exports = (sequelize, DataTypes) => {
         },
         created_by: {
             type: DataTypes.INTEGER,
-            allowNull: false
+            allowNull: false,
+            references: {
+                model: 'Users',
+                key: 'id'
+            }
         },
         updated_by: {
             type: DataTypes.INTEGER,
-            allowNull: true
+            allowNull: true,
+            references: {
+                model: 'Users',
+                key: 'id'
+            }
         },
         view_count: {
             type: DataTypes.INTEGER,
@@ -143,300 +136,93 @@ module.exports = (sequelize, DataTypes) => {
         published_at: {
             type: DataTypes.DATE,
             allowNull: true
-        },
-        deleted_at: {
-            type: DataTypes.DATE,
-            allowNull: true
         }
     }, {
         timestamps: true,
         underscored: true,
         tableName: 'Modules',
-        paranoid: true, // Enable soft deletes
+        paranoid: true, // Para sa Soft Deletes
         indexes: [
-            { fields: ['type'] },
             { fields: ['category'] },
-            { fields: ['difficulty_level'] },
             { fields: ['is_published'] },
-            { fields: ['is_featured'] },
-            { fields: ['created_by'] },
-            { fields: ['order'] }
+            { fields: ['classroom_id'] },
+            { fields: ['created_by'] }
         ]
     });
 
     // ==================== ASSOCIATIONS ====================
     Module.associate = function (models) {
-        // Creator
         Module.belongsTo(models.User, {
             foreignKey: 'created_by',
-            as: 'creator',
-            onDelete: 'RESTRICT'
+            as: 'creator'
         });
 
-        // Last updater
-        Module.belongsTo(models.User, {
-            foreignKey: 'updated_by',
-            as: 'updater',
-            onDelete: 'SET NULL'
+        Module.belongsTo(models.Classroom, {
+            foreignKey: 'classroom_id',
+            as: 'classroom'
         });
 
-        // User progress tracking (if you have this table)
-        if (models.ModuleProgress) {
-            Module.hasMany(models.ModuleProgress, {
-                foreignKey: 'module_id',
-                as: 'userProgress',
-                onDelete: 'CASCADE'
-            });
-        }
+        Module.hasMany(models.Quiz, {
+            foreignKey: 'module_id',
+            as: 'quizzes',
+            onDelete: 'CASCADE'
+        });
 
-        // Quiz/Assessment questions (if applicable)
-        if (models.Question) {
-            Module.hasMany(models.Question, {
-                foreignKey: 'module_id',
-                as: 'questions',
-                onDelete: 'CASCADE'
-            });
-        }
+        Module.hasMany(models.ModuleView, {
+            foreignKey: 'module_id',
+            as: 'views',
+            onDelete: 'CASCADE'
+        });
     };
 
     // ==================== INSTANCE METHODS ====================
 
-    /**
-     * Get file URL from key
-     */
+    // I-generate ang URL para sa file
     Module.prototype.getFileUrl = function () {
         if (!this.file_key) return null;
-
         try {
             const fileStorageService = require('../services/FileStorageService');
             return fileStorageService.constructUrl(this.file_key);
         } catch (error) {
-            console.error('Error constructing file URL:', error);
             return null;
         }
     };
 
-    /**
-     * Get thumbnail URL from key
-     */
+    // I-generate ang URL para sa thumbnail
     Module.prototype.getThumbnailUrl = function () {
         if (!this.thumbnail_key) return null;
-
         try {
             const fileStorageService = require('../services/FileStorageService');
             return fileStorageService.constructUrl(this.thumbnail_key);
         } catch (error) {
-            console.error('Error constructing thumbnail URL:', error);
             return null;
         }
     };
 
-    /**
-     * Increment view count
-     */
-    Module.prototype.incrementViewCount = async function () {
-        this.view_count += 1;
-        await this.save({ fields: ['view_count'], hooks: false });
-    };
-
-    /**
-     * Increment completion count
-     */
-    Module.prototype.incrementCompletionCount = async function () {
-        this.completion_count += 1;
-        await this.save({ fields: ['completion_count'], hooks: false });
-    };
-
-    /**
-     * Publish module
-     */
-    Module.prototype.publish = async function () {
-        this.is_published = true;
-        if (!this.published_at) {
-            this.published_at = new Date();
-        }
-        await this.save();
-    };
-
-    /**
-     * Unpublish module
-     */
-    Module.prototype.unpublish = async function () {
-        this.is_published = false;
-        await this.save();
-    };
-
-    /**
-     * Toggle featured status
-     */
-    Module.prototype.toggleFeatured = async function () {
-        this.is_featured = !this.is_featured;
-        await this.save();
-    };
-
-    /**
-     * Check if module has a file
-     */
-    Module.prototype.hasFile = function () {
-        return !!this.file_key;
-    };
-
-    /**
-     * Check if module has a thumbnail
-     */
-    Module.prototype.hasThumbnail = function () {
-        return !!this.thumbnail_key;
-    };
-
-    /**
-     * Get safe JSON for API responses
-     */
-    Module.prototype.toSafeJSON = function () {
-        const data = {
-            id: this.id,
-            title: this.title,
-            description: this.description,
-            content: this.content,
-            type: this.type,
-            category: this.category,
-            difficulty_level: this.difficulty_level,
-            age_group: this.age_group,
-            file_url: this.getFileUrl(),
-            file_name: this.file_name,
-            file_type: this.file_type,
-            file_size: this.file_size,
-            thumbnail_url: this.getThumbnailUrl(),
-            duration_minutes: this.duration_minutes,
-            points: this.points,
-            order: this.order,
-            is_published: this.is_published,
-            is_featured: this.is_featured,
-            required_modules: this.required_modules || [],
-            tags: this.tags || [],
-            metadata: this.metadata || {},
-            view_count: this.view_count,
-            completion_count: this.completion_count,
-            created_at: this.created_at,
-            updated_at: this.updated_at,
-            published_at: this.published_at
-        };
-
-        // Include creator info if loaded
-        if (this.creator) {
-            data.creator = {
-                id: this.creator.id,
-                name: this.creator.name,
-                email: this.creator.email
-            };
-        }
-
-        return data;
-    };
-
-    /**
-     * Default JSON serialization
-     */
+    // I-custom ang JSON output para sa frontend
     Module.prototype.toJSON = function () {
         const values = { ...this.get() };
-        // Hide internal storage keys
-        delete values.file_key;
-        delete values.thumbnail_key;
-        // Add computed URLs
+        
         values.file_url = this.getFileUrl();
         values.thumbnail_url = this.getThumbnailUrl();
+        
+        // Itago ang internal keys para sa security
+        delete values.file_key;
+        delete values.thumbnail_key;
+        
         return values;
-    };
-
-    // ==================== CLASS METHODS ====================
-
-    /**
-     * Find published modules
-     */
-    Module.findPublished = async function (options = {}) {
-        return await this.findAll({
-            where: { is_published: true },
-            order: [['order', 'ASC'], ['created_at', 'DESC']],
-            ...options
-        });
-    };
-
-    /**
-     * Find featured modules
-     */
-    Module.findFeatured = async function (options = {}) {
-        return await this.findAll({
-            where: { is_published: true, is_featured: true },
-            order: [['order', 'ASC']],
-            limit: 6,
-            ...options
-        });
-    };
-
-    /**
-     * Find by category
-     */
-    Module.findByCategory = async function (category, options = {}) {
-        return await this.findAll({
-            where: { category, is_published: true },
-            order: [['order', 'ASC']],
-            ...options
-        });
-    };
-
-    /**
-     * Find by type
-     */
-    Module.findByType = async function (type, options = {}) {
-        return await this.findAll({
-            where: { type, is_published: true },
-            order: [['order', 'ASC']],
-            ...options
-        });
-    };
-
-    /**
-     * Search modules
-     */
-    Module.search = async function (query, options = {}) {
-        const { Op } = require('sequelize');
-        return await this.findAll({
-            where: {
-                is_published: true,
-                [Op.or]: [
-                    { title: { [Op.like]: `%${query}%` } },
-                    { description: { [Op.like]: `%${query}%` } },
-                    { tags: { [Op.like]: `%${query}%` } }
-                ]
-            },
-            order: [['order', 'ASC']],
-            ...options
-        });
     };
 
     // ==================== HOOKS ====================
 
-    /**
-     * Before destroy hook - cleanup files from storage
-     */
-    Module.beforeDestroy(async (module, options) => {
+    // Pag-delete ng files sa storage bago i-destroy ang record
+    Module.beforeDestroy(async (module) => {
         try {
             const fileStorageService = require('../services/FileStorageService');
-
-            // Delete main file
-            if (module.file_key) {
-                await fileStorageService.deleteFile(module.file_key).catch(err => {
-                    console.error(`Failed to delete module file: ${module.file_key}`, err);
-                });
-            }
-
-            // Delete thumbnail
-            if (module.thumbnail_key) {
-                await fileStorageService.deleteFile(module.thumbnail_key).catch(err => {
-                    console.error(`Failed to delete module thumbnail: ${module.thumbnail_key}`, err);
-                });
-            }
+            if (module.file_key) await fileStorageService.deleteFile(module.file_key);
+            if (module.thumbnail_key) await fileStorageService.deleteFile(module.thumbnail_key);
         } catch (error) {
-            console.error('Error in Module.beforeDestroy hook:', error);
+            console.error('File cleanup error:', error);
         }
     });
 

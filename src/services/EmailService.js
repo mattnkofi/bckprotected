@@ -15,7 +15,7 @@ class EmailService {
 
         // Configuration from environment variables
         this.config = {
-            websiteName: process.env.WEBSITE_NAME || 'Maestro',
+            websiteName: process.env.WEBSITE_NAME || 'ProtectED',
             supportEmail: process.env.SUPPORT_EMAIL || process.env.MAIL_FROM_ADDRESS,
             logoUrl: process.env.EMAIL_LOGO_URL || '', // Optional SVG logo URL
             primaryColor: '#ec4899',
